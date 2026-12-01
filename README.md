@@ -1,48 +1,65 @@
 # BasisCAM
 
-A minimal, class-aware CAM that optimizes a coefficient vector in a fixed
-SVD basis of the activation tensor.
+Official PyTorch implementation of **BasisCAM: Signed eigen-image optimization for class-discriminative CNN explanations**.
 
-## Idea
+BasisCAM extracts orthogonal spatial patterns (eigen-images) from centered convolutional feature maps via thin SVD and optimizes unconstrained signed weights to preserve the frozen CNN's target-class score under soft-mask occlusion. Switching the queried class on the same image reuses the fixed spatial basis and re-optimizes only the scalar weights.
 
-EigenCAM takes the first principal component of the last-layer activations.
-That direction has maximum variance, but maximum variance is not the same as
-class relevance. **BasisCAM** keeps the top-*k* right singular vectors as a
-fixed orthonormal basis and optimizes an unconstrained coefficient vector
-**α** ∈ ℝᵏ so the resulting direction is class-aware.
+## Installation
 
-## Algorithm
-
-1. Forward once, grab the activation `A ∈ ℝ^{C×h×w}` at the target layer.
-2. Center and run SVD **once**; keep the top-*k* right singular vectors `Vₖ`
-   as a fixed basis (no gradient flows through the SVD).
-3. Optimize **α** with Adam so the masked image keeps the target-class logit.
-   Initialize **α = e₁**, which recovers EigenCAM exactly (a lower bound).
-4. Output the heatmap from the optimal **α*** (ReLU + min–max normalize).
-
-Only **α** (a *k*-dim vector, `k ≈ 10`) is optimized — roughly 50× smaller
-than optimizing in the full channel space.
-
-## Usage
-
-```python
-from basiscam import BasisCAM
-
-cam = BasisCAM(model, target_layer=model.layer4[-1], k=10)
-saliency = cam(image, label)   # image: (1,3,H,W) in [0,1]; returns (1,1,H,W)
-```
-
-The model is expected to take images in `[0, 1]`; put any dataset
-normalization (e.g. ImageNet mean/std) inside the model. See `demo.py`.
-
-## Requirements
-
-```
+```bash
 pip install -r requirements.txt
 ```
 
-## Notes
+## Quick Start
 
-This is a compact reference implementation of the core algorithm, meant to be
-easy to read and reproduce. It does not include the full experimental
-pipeline (baselines, metrics, ablations).
+Generate a saliency overlay with default **BasisCAM-G** ($8 \to 16$ adaptive rank) on ResNet-18 `layer4`:
+
+```bash
+python demo.py --image examples/sample_oystercatchers.jpg
+```
+
+Run full-rank **BasisCAM-$r$** on a finer convolutional grid (e.g., VGG-16 `conv4_3`, $28 \times 28$):
+
+```bash
+python demo.py --image examples/sample_oystercatchers.jpg --arch vgg16 --layer conv4_3 --variant full
+```
+
+Explain multiple classes on the same image while reusing one SVD spatial basis:
+
+```bash
+python demo.py --image examples/sample_oystercatchers.jpg --classes 143 139
+```
+
+## Python API
+
+```python
+import torch
+from torchvision import models
+from basiscam import BasisCAM
+
+model = models.resnet18(weights=models.ResNet18_Weights.IMAGENET1K_V1).eval()
+cam = BasisCAM(model=model, target_layer=model.layer4, variant="G")  # or variant="full"
+
+# x_raw: [1, 3, 224, 224] RGB tensor in [0, 1]
+basis = cam.extract_basis(x_raw)
+heatmap_c1, info1 = cam.explain_from_basis(basis, target_class=basis.pred_class)
+heatmap_c2, info2 = cam.explain_from_basis(basis, target_class=663)  # reuses the same basis
+cam.remove_hook()
+```
+
+## Files
+
+- `basiscam.py` — Self-contained implementation of Algorithm 1 (`BasisCAM-G`, `BasisCAM-r`, fixed-rank `BasisCAM-k`, and multi-class basis reuse).
+- `demo.py` — Minimal command-line script to generate and save saliency overlays.
+- `examples/sample_oystercatchers.jpg` — Sample image for quick verification.
+
+## Citation
+
+```bibtex
+@article{zhao2026basiscam,
+  title   = {BasisCAM: Signed eigen-image optimization for class-discriminative CNN explanations},
+  author  = {Zhao, HaoJun and Xiao, ZhanPeng and Kong, Kaichuan and Noor, Mohd Halim Mohd},
+  journal = {Expert Systems with Applications},
+  year    = {2026}
+}
+```

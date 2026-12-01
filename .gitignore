@@ -1,7 +1,7 @@
 __pycache__/
-*.pyc
-*.pt
-*.pth
-*.jpg
-*.png
+*.py[cod]
 .venv/
+venv/
+output_*.png
+.DS_Store
+Thumbs.db
